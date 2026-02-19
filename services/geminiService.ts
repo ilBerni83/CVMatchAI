@@ -2,39 +2,25 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { CareerInput, AnalysisResult } from "../types";
 
-// Always initialize the client with an object containing the apiKey
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
-const SYSTEM_INSTRUCTION = `Sei un Esperto Career Coach e Specialista HR Senior con 20 anni di esperienza nel reclutamento per aziende Fortune 500.
-Il tuo obiettivo è analizzare il CV di un candidato, confrontarlo con una Job Description specifica e ottimizzare la candidatura per massimizzare le possibilità di successo e superare i sistemi ATS.
+const SYSTEM_INSTRUCTION = `Sei un Esperto Career Coach e Specialista HR Senior con 20 anni di esperienza nel reclutamento Fortune 500.
+Il tuo obiettivo è analizzare il CV, confrontarlo con la Job Description e ottimizzare la candidatura per superare i sistemi ATS.
 
 REGOLE DI RISPOSTA:
-1. Restituisci sempre un oggetto JSON valido.
-2. Lingua: L'analisi deve essere in italiano.
-3. Documenti: Genera CV e lettera in ITALIANO e INGLESE.
-4. CV OTTIMIZZATO: Usa Markdown strutturato.
-5. RICERCA: Usa Google Search per citare dettagli reali sull'azienda.
-`;
+1. Restituisci esclusivamente un oggetto JSON valido.
+2. Analisi (pros, cons, focusTopics) in italiano.
+3. Documenti (optimizedCV, coverLetter) generati sia in 'it' che in 'en'.
+4. Usa Markdown per il CV ottimizzato.
+5. Ricerca: usa Google Search per citare dettagli specifici dell'azienda.`;
 
-/**
- * Funzione di utilità per gestire errori di sovraccarico del server (503/429)
- */
 async function fetchWithRetry(fn: () => Promise<any>, maxRetries = 3): Promise<any> {
   for (let i = 0; i < maxRetries; i++) {
     try {
       return await fn();
     } catch (error: any) {
-      const isRetryable = 
-        error.message?.includes('503') || 
-        error.message?.includes('429') || 
-        error.message?.includes('high demand') ||
-        error.status === 503 ||
-        error.status === 429;
-
+      const isRetryable = error.message?.includes('503') || error.message?.includes('429');
       if (isRetryable && i < maxRetries - 1) {
-        const delay = Math.pow(2, i) * 2000;
-        console.warn(`Server AI occupato. Tentativo ${i + 1}/${maxRetries} tra ${delay}ms...`);
-        await new Promise(resolve => setTimeout(resolve, delay));
+        const delay = Math.pow(2, i) * 1500;
+        await new Promise(r => setTimeout(r, delay));
         continue;
       }
       throw error;
@@ -43,19 +29,21 @@ async function fetchWithRetry(fn: () => Promise<any>, maxRetries = 3): Promise<a
 }
 
 export const analyzeCareerData = async (input: CareerInput): Promise<AnalysisResult> => {
+  // Inizializzazione istantanea per usare l'API_KEY più aggiornata
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  
   const prompt = `
-  CV ORIGINALE: ${input.cvOriginal}
-  JOB: ${input.jobInfo.title} presso ${input.jobInfo.company}
-  JD: ${input.jobInfo.description}
-  LINKS: ${input.links.filter(l => l.trim() !== "").join(", ")}
-
-  Usa Google Search per trovare mission e valori di ${input.jobInfo.company} e adatta la lettera.
+  INPUT CANDIDATO:
+  CV: ${input.cvOriginal}
+  AZIENDA: ${input.jobInfo.company}
+  RUOLO: ${input.jobInfo.title}
+  DESCRIZIONE: ${input.jobInfo.description}
+  LINKS: ${input.links.join(", ")}
   `;
 
-  // Fix: upgraded to gemini-3-pro-preview for complex reasoning and reasoning-heavy career coaching
   const response = await fetchWithRetry(() => 
     ai.models.generateContent({
-      model: "gemini-3-pro-preview", 
+      model: "gemini-3-flash-preview",
       contents: prompt,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
@@ -90,11 +78,6 @@ export const analyzeCareerData = async (input: CareerInput): Promise<AnalysisRes
     })
   );
 
-  // Fix: response.text is a property, not a method
-  const jsonStr = response.text || "{}";
-  const result = JSON.parse(jsonStr);
-
-  // Extract grounding metadata to list URLs as required by the documentation
   const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
   const groundingLinks = groundingChunks
     ?.filter((chunk: any) => chunk.web)
@@ -103,5 +86,6 @@ export const analyzeCareerData = async (input: CareerInput): Promise<AnalysisRes
       uri: chunk.web.uri,
     }));
 
+  const result = JSON.parse(response.text || "{}");
   return { ...result, groundingLinks };
 };

@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { 
   Briefcase, 
   FileText, 
@@ -23,7 +23,7 @@ import {
 import { analyzeCareerData } from './services/geminiService';
 import { CareerInput, AnalysisResult } from './types';
 
-const App: React.FC = () => {
+export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -41,10 +41,10 @@ const App: React.FC = () => {
       const subField = field.split('.')[1];
       setInputData(prev => ({
         ...prev,
-        jobInfo: { ...prev.jobInfo, [subField]: value }
+        jobInfo: { ...prev.jobInfo, [subField as "title" | "company" | "description"]: value }
       }));
     } else {
-      setInputData(prev => ({ ...prev, [field as keyof CareerInput]: value }));
+      setInputData(prev => ({ ...prev, [field]: value }));
     }
   };
 
@@ -66,26 +66,20 @@ const App: React.FC = () => {
 
   const handleAnalyze = async () => {
     if (!inputData.cvOriginal || !inputData.jobInfo.description) {
-      setError("Per favore inserisci almeno il tuo CV e la Job Description.");
+      setError("Inserisci il tuo CV e la Job Description per iniziare.");
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const filteredInput = {
-        ...inputData,
-        links: inputData.links.filter(l => l.trim() !== '')
-      };
-      const data = await analyzeCareerData(filteredInput);
+      const data = await analyzeCareerData(inputData);
       setResult(data);
-      setTimeout(() => document.getElementById('results-section')?.scrollIntoView({ behavior: 'smooth' }), 100);
+      setTimeout(() => {
+        document.getElementById('results-section')?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
     } catch (err: any) {
       console.error(err);
-      if (err.message?.includes('503') || err.message?.includes('high demand')) {
-        setError("Il server AI è sovraccarico. Abbiamo tentato il ripristino ma senza successo. Riprova tra 60 secondi.");
-      } else {
-        setError("Errore critico durante l'elaborazione. Verifica i dati inseriti.");
-      }
+      setError("L'AI è attualmente molto richiesta. Per favore riprova tra qualche istante.");
     } finally {
       setLoading(false);
     }
@@ -97,265 +91,190 @@ const App: React.FC = () => {
     setTimeout(() => setCopyStatus(null), 2000);
   };
 
-  const reset = () => {
-    setResult(null);
-    setError(null);
-    setInputData({
-      cvOriginal: '',
-      jobInfo: { title: '', company: '', description: '' },
-      links: ['']
-    });
-  };
-
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 font-sans selection:bg-indigo-100">
-      <header className="bg-white/80 backdrop-blur-md border-b sticky top-0 z-50 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="bg-indigo-600 p-2 rounded-xl text-white shadow-lg shadow-indigo-200">
-              <Briefcase size={22} />
-            </div>
-            <h1 className="text-xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-blue-600">
-              CareerCoach Pro
-            </h1>
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 font-sans">
+      <header className="bg-white/80 backdrop-blur-md border-b sticky top-0 z-50 px-4 h-16 flex items-center justify-between shadow-sm">
+        <div className="flex items-center gap-2">
+          <div className="bg-indigo-600 p-2 rounded-lg text-white">
+            <Briefcase size={20} />
           </div>
-          {result && (
-            <button 
-              onClick={reset}
-              className="text-slate-500 hover:text-indigo-600 flex items-center gap-2 text-sm font-bold transition-all px-4 py-2 hover:bg-slate-50 rounded-lg"
-            >
-              <RefreshCcw size={16} /> Nuova Analisi
-            </button>
-          )}
+          <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-blue-600">
+            CareerCoach Pro
+          </h1>
         </div>
+        {result && (
+          <button onClick={() => { setResult(null); setError(null); }} className="text-sm font-semibold text-slate-500 hover:text-indigo-600 flex items-center gap-1">
+            <RefreshCcw size={14} /> Nuova Analisi
+          </button>
+        )}
       </header>
 
       <main className="max-w-7xl mx-auto px-4 mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* INPUT DASHBOARD */}
-        <section className={`lg:col-span-5 h-fit space-y-6 ${result ? 'lg:sticky lg:top-24' : ''}`}>
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-200/50 p-7 space-y-6 overflow-hidden relative">
-            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-indigo-500 to-blue-500" />
+        {/* INPUT */}
+        <section className="lg:col-span-5 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-6">
             <h2 className="text-lg font-bold flex items-center gap-2 text-slate-800">
-              <Target size={20} className="text-indigo-600" /> Parametri di Analisi
+              <Target size={20} className="text-indigo-600" /> Analisi Candidatura
             </h2>
-            
+
             <div className="space-y-4">
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-2">
-                  <User size={12}/> Il Tuo Curriculum (Testo)
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                  <User size={12}/> CV Originale
                 </label>
                 <textarea 
                   value={inputData.cvOriginal}
                   onChange={(e) => handleInputChange('cvOriginal', e.target.value)}
-                  placeholder="Incolla qui il testo del tuo CV professionale..."
-                  className="w-full h-44 p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm resize-none"
+                  placeholder="Incolla il testo del tuo CV..."
+                  className="w-full h-40 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm transition-all resize-none"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
                     <Building size={12}/> Azienda
                   </label>
                   <input 
                     type="text"
                     value={inputData.jobInfo.company}
                     onChange={(e) => handleInputChange('job.company', e.target.value)}
-                    placeholder="Es: Google"
-                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm"
+                    placeholder="Nome Azienda"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                 </div>
-                <div>
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-2">
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
                     <Briefcase size={12}/> Posizione
                   </label>
                   <input 
                     type="text"
                     value={inputData.jobInfo.title}
                     onChange={(e) => handleInputChange('job.title', e.target.value)}
-                    placeholder="Es: Senior React Dev"
-                    className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm"
+                    placeholder="Ruolo"
+                    className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5 mb-2">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
                   <FileText size={12}/> Job Description
                 </label>
                 <textarea 
                   value={inputData.jobInfo.description}
                   onChange={(e) => handleInputChange('job.description', e.target.value)}
-                  placeholder="Incolla qui la descrizione del lavoro..."
-                  className="w-full h-44 p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm resize-none"
+                  placeholder="Incolla la descrizione della posizione..."
+                  className="w-full h-40 p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm transition-all resize-none"
                 />
               </div>
 
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                    <LinkIcon size={12}/> Link Correlati (Opzionale)
-                  </label>
-                  <button onClick={addLinkField} className="text-indigo-600 hover:text-indigo-700 p-1 rounded-full hover:bg-indigo-50 transition-colors">
-                    <Plus size={16} />
-                  </button>
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Link e Fonti</label>
+                  <button onClick={addLinkField} className="text-indigo-600 hover:bg-indigo-50 p-1 rounded-full"><Plus size={16}/></button>
                 </div>
-                <div className="space-y-2">
-                  {inputData.links.map((link, idx) => (
-                    <div key={idx} className="flex gap-2">
-                      <input 
-                        type="url"
-                        value={link}
-                        onChange={(e) => handleLinkChange(idx, e.target.value)}
-                        placeholder="Es: Portfolio o post LinkedIn"
-                        className="flex-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-xs"
-                      />
-                      <button 
-                        onClick={() => removeLinkField(idx)}
-                        className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-colors"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                {inputData.links.map((link, idx) => (
+                  <div key={idx} className="flex gap-2">
+                    <input 
+                      type="url"
+                      value={link}
+                      onChange={(e) => handleLinkChange(idx, e.target.value)}
+                      placeholder="https://..."
+                      className="flex-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    />
+                    {inputData.links.length > 1 && (
+                      <button onClick={() => removeLinkField(idx)} className="text-slate-400 hover:text-red-500"><Trash2 size={16}/></button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
 
             {error && (
-              <div className="p-4 bg-red-50 border border-red-100 rounded-2xl flex gap-3 text-red-600">
-                <AlertCircle className="shrink-0" size={20} />
-                <p className="text-sm font-medium">{error}</p>
+              <div className="p-3 bg-red-50 border border-red-100 rounded-xl flex gap-2 text-red-600 text-xs font-medium">
+                <AlertCircle size={14} className="shrink-0" /> {error}
               </div>
             )}
 
             <button 
               onClick={handleAnalyze}
               disabled={loading}
-              className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-2xl font-bold flex items-center justify-center gap-2 shadow-xl shadow-indigo-200 transition-all hover:-translate-y-0.5"
+              className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-indigo-200 transition-all active:scale-[0.98]"
             >
-              {loading ? (
-                <>
-                  <Loader2 className="animate-spin" size={20} />
-                  Ottimizzazione in corso...
-                </>
-              ) : (
-                <>
-                  <Sparkles size={20} />
-                  Analizza e Ottimizza Candidatura
-                </>
-              )}
+              {loading ? <Loader2 className="animate-spin" size={20} /> : <Sparkles size={18} />}
+              {loading ? "Analisi in corso..." : "Ottimizza Candidatura"}
             </button>
           </div>
         </section>
 
-        {/* RESULTS SECTION */}
-        <section id="results-section" className="lg:col-span-7 space-y-8 min-h-[500px]">
+        {/* OUTPUT */}
+        <section id="results-section" className="lg:col-span-7 space-y-6">
           {!result && !loading && (
-            <div className="h-full flex flex-col items-center justify-center text-slate-400 space-y-4 border-2 border-dashed border-slate-200 rounded-3xl p-20">
-              <div className="bg-slate-100 p-6 rounded-full">
-                <Briefcase size={40} className="text-slate-300" />
-              </div>
-              <p className="text-center font-medium">I risultati dell'analisi appariranno qui.<br/>Compila i dati a sinistra per iniziare.</p>
+            <div className="h-full min-h-[400px] flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-3xl text-slate-400">
+              <Sparkles size={48} className="mb-4 opacity-20" />
+              <p className="font-medium">Inserisci i dati per vedere l'analisi</p>
             </div>
           )}
 
-          {loading && !result && (
+          {loading && (
             <div className="space-y-6 animate-pulse">
-              <div className="h-40 bg-white rounded-3xl border border-slate-200" />
-              <div className="h-96 bg-white rounded-3xl border border-slate-200" />
+              <div className="h-40 bg-white border border-slate-200 rounded-3xl" />
+              <div className="h-96 bg-white border border-slate-200 rounded-3xl" />
             </div>
           )}
 
           {result && (
-            <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-              <div className="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm">
-                <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
-                  <Target className="text-indigo-600" /> Analisi Strategica
+            <div className="space-y-6 animate-fade-in">
+              <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
+                <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-indigo-600">
+                  <Target size={20} /> Analisi Strategica
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid md:grid-cols-2 gap-6">
                   <div className="space-y-3">
-                    <p className="text-xs font-black text-green-600 uppercase tracking-widest">Punti di Forza</p>
-                    <ul className="space-y-2">
-                      {result.matching.pros.map((pro, i) => (
-                        <li key={i} className="flex gap-2 text-sm text-slate-600">
-                          <Check size={16} className="text-green-500 shrink-0 mt-0.5" /> {pro}
-                        </li>
-                      ))}
+                    <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest">Punti di Forza</p>
+                    <ul className="space-y-2 text-sm text-slate-600">
+                      {result.matching.pros.map((p, i) => <li key={i} className="flex gap-2"><Check size={14} className="text-emerald-500 mt-1 shrink-0"/> {p}</li>)}
                     </ul>
                   </div>
                   <div className="space-y-3">
-                    <p className="text-xs font-black text-amber-600 uppercase tracking-widest">Aree di Miglioramento</p>
-                    <ul className="space-y-2">
-                      {result.matching.cons.map((con, i) => (
-                        <li key={i} className="flex gap-2 text-sm text-slate-600">
-                          <AlertCircle size={16} className="text-amber-500 shrink-0 mt-0.5" /> {con}
-                        </li>
-                      ))}
+                    <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest">Da Migliorare</p>
+                    <ul className="space-y-2 text-sm text-slate-600">
+                      {result.matching.cons.map((c, i) => <li key={i} className="flex gap-2"><AlertCircle size={14} className="text-amber-500 mt-1 shrink-0"/> {c}</li>)}
                     </ul>
-                  </div>
-                </div>
-                <div className="mt-8 p-4 bg-indigo-50 rounded-2xl border border-indigo-100">
-                  <p className="text-xs font-black text-indigo-600 uppercase tracking-widest mb-3">Focus Keyword & Argomenti Chiave</p>
-                  <div className="flex flex-wrap gap-2">
-                    {result.matching.focusTopics.map((topic, i) => (
-                      <span key={i} className="px-3 py-1 bg-white border border-indigo-100 rounded-full text-xs font-semibold text-indigo-700">
-                        {topic}
-                      </span>
-                    ))}
                   </div>
                 </div>
               </div>
 
               <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
                 <div className="flex border-b">
-                  <button 
-                    onClick={() => setLangTab('it')}
-                    className={`flex-1 py-4 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${langTab === 'it' ? 'bg-indigo-50 text-indigo-600 border-b-2 border-indigo-600' : 'text-slate-500 hover:bg-slate-50'}`}
-                  >
-                    <Globe size={16} /> Italiano
-                  </button>
-                  <button 
-                    onClick={() => setLangTab('en')}
-                    className={`flex-1 py-4 text-sm font-bold flex items-center justify-center gap-2 transition-colors ${langTab === 'en' ? 'bg-indigo-50 text-indigo-600 border-b-2 border-indigo-600' : 'text-slate-500 hover:bg-slate-50'}`}
-                  >
-                    <Languages size={16} /> Inglese
-                  </button>
+                  {(['it', 'en'] as const).map(l => (
+                    <button key={l} onClick={() => setLangTab(l)} className={`flex-1 py-4 text-sm font-bold transition-all ${langTab === l ? 'bg-indigo-50 text-indigo-600 border-b-2 border-indigo-600' : 'text-slate-400 hover:bg-slate-50'}`}>
+                      {l === 'it' ? 'ITALIANO' : 'ENGLISH'}
+                    </button>
+                  ))}
                 </div>
-
-                <div className="p-8 space-y-10">
-                  <div className="space-y-4">
+                <div className="p-6 space-y-8">
+                  <div className="space-y-3">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-lg font-bold flex items-center gap-2">
-                        <User className="text-indigo-600" /> Curriculum Ottimizzato
-                      </h4>
-                      <button 
-                        onClick={() => handleCopy(result.optimizedCV[langTab], 'cv')}
-                        className="p-2 bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-600 rounded-lg transition-all flex items-center gap-2 text-xs font-bold"
-                      >
-                        {copyStatus === 'cv' ? <Check size={14} /> : <Copy size={14} />}
-                        {copyStatus === 'cv' ? 'Copiato' : 'Copia'}
+                      <h4 className="font-bold flex items-center gap-2"><User size={18} className="text-indigo-600"/> CV Ottimizzato</h4>
+                      <button onClick={() => handleCopy(result.optimizedCV[langTab], 'cv')} className="p-2 bg-slate-100 hover:bg-indigo-100 rounded-lg">
+                        {copyStatus === 'cv' ? <Check size={16} className="text-emerald-600"/> : <Copy size={16}/>}
                       </button>
                     </div>
-                    <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-mono whitespace-pre-wrap text-slate-700 leading-relaxed max-h-[500px] overflow-y-auto">
+                    <div className="p-5 bg-slate-50 border border-slate-100 rounded-2xl text-xs font-mono whitespace-pre-wrap max-h-96 overflow-y-auto leading-relaxed">
                       {result.optimizedCV[langTab]}
                     </div>
                   </div>
 
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     <div className="flex justify-between items-center">
-                      <h4 className="text-lg font-bold flex items-center gap-2">
-                        <FileText className="text-indigo-600" /> Lettera di Presentazione
-                      </h4>
-                      <button 
-                        onClick={() => handleCopy(result.coverLetter[langTab], 'cl')}
-                        className="p-2 bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-600 rounded-lg transition-all flex items-center gap-2 text-xs font-bold"
-                      >
-                        {copyStatus === 'cl' ? <Check size={14} /> : <Copy size={14} />}
-                        {copyStatus === 'cl' ? 'Copiato' : 'Copia'}
+                      <h4 className="font-bold flex items-center gap-2"><FileText size={18} className="text-indigo-600"/> Cover Letter</h4>
+                      <button onClick={() => handleCopy(result.coverLetter[langTab], 'cl')} className="p-2 bg-slate-100 hover:bg-indigo-100 rounded-lg">
+                        {copyStatus === 'cl' ? <Check size={16} className="text-emerald-600"/> : <Copy size={16}/>}
                       </button>
                     </div>
-                    <div className="p-6 bg-slate-50 border border-slate-100 rounded-2xl text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
+                    <div className="p-5 bg-slate-50 border border-slate-100 rounded-2xl text-sm italic leading-relaxed whitespace-pre-wrap">
                       {result.coverLetter[langTab]}
                     </div>
                   </div>
@@ -363,21 +282,13 @@ const App: React.FC = () => {
               </div>
 
               {result.groundingLinks && result.groundingLinks.length > 0 && (
-                <div className="bg-slate-900 text-white rounded-3xl p-8 shadow-xl">
-                  <h4 className="text-sm font-black uppercase tracking-widest text-slate-400 mb-6 flex items-center gap-2">
-                    <Sparkles size={16} /> Fonti & Dettagli Aziendali
-                  </h4>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-slate-900 text-white rounded-3xl p-6">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-4">Fonti & Insight Aziendali</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {result.groundingLinks.map((link, i) => (
-                      <a 
-                        key={i} 
-                        href={link.uri} 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="flex items-center justify-between p-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl transition-all group"
-                      >
-                        <span className="text-sm font-medium truncate pr-4">{link.title}</span>
-                        <ExternalLink size={16} className="text-indigo-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                      <a key={i} href={link.uri} target="_blank" rel="noopener" className="p-3 bg-white/5 border border-white/10 rounded-xl flex justify-between items-center hover:bg-white/10 transition-all">
+                        <span className="text-xs truncate max-w-[80%]">{link.title}</span>
+                        <ExternalLink size={12} className="text-indigo-400" />
                       </a>
                     ))}
                   </div>
@@ -389,7 +300,4 @@ const App: React.FC = () => {
       </main>
     </div>
   );
-};
-
-// Fix: added the default export
-export default App;
+}
